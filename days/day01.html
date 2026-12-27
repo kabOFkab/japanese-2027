@@ -90,6 +90,7 @@
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      word-break: keep-all;
       padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
     }
 
@@ -130,6 +131,8 @@
       align-items: center;
       gap: 4px;
       white-space: nowrap;
+      flex-shrink: 0;
+      word-break: keep-all;
       box-shadow: var(--shadow);
     }
 
@@ -157,6 +160,8 @@
     .icon-btn {
       min-width: 38px;
       min-height: 38px;
+      flex-shrink: 0;
+      white-space: nowrap;
       border-radius: 11px;
       border: 1px solid var(--border);
       background: var(--surface);
@@ -357,6 +362,8 @@
       background: var(--surface-soft);
       color: var(--text);
       border: 1px solid var(--border);
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .chip-primary {
@@ -398,6 +405,9 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      word-break: keep-all;
       transition: transform 90ms ease, border-color 120ms ease, background 120ms ease;
     }
 
@@ -518,6 +528,7 @@
     }
 
     .write-meta {
+      flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
@@ -570,6 +581,7 @@
       border: 1px solid var(--border);
       color: var(--muted);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     .stroke-counter.match {
@@ -590,6 +602,11 @@
       border: 1px solid var(--border);
       font-size: 12px;
       color: var(--muted);
+    }
+
+    .speed-strip > span {
+      flex: 1;
+      min-width: 0;
     }
 
     .section-head {
@@ -625,6 +642,7 @@
     }
 
     .word-main {
+      flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
@@ -826,6 +844,8 @@
       font-weight: 800;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
+      word-break: keep-all;
     }
 
     .done-btn.completed {
@@ -836,6 +856,7 @@
   </style>
 </head>
 <body>
+  <audio id="jpAudio" preload="none" playsinline></audio>
   <div class="wrap">
     <!-- Compact Top Bar -->
     <header class="topbar">
@@ -855,9 +876,9 @@
       <button type="button" data-tab="quiz" class="tab-btn">퀴즈</button>
     </nav>
 
-    <!-- TTS Fallback Notice -->
+    <!-- Audio Fallback Notice (hidden unless both MP3 & speechSynthesis fail) -->
     <div id="ttsFallbackBanner" class="banner-warn hidden">
-      안내: 현재 브라우저에서는 음성 합성(발음 듣기)을 지원하지 않아, 카드의 한글 발음 가이드를 보며 소리 내어 따라 읽어 주세요.
+      안내: 네트워크 또는 기기 설정으로 발음 오디오를 재생하지 못했습니다. 기기 무음 모드를 확인하시거나 카드의 한글 발음 가이드를 보며 따라 읽어 주세요.
     </div>
 
     <!-- ==================== TAB 1: FLASHCARDS ==================== -->
@@ -909,7 +930,7 @@
         </div>
 
         <button type="button" id="goWriteBtn" class="btn">
-          ✏️ 지금 보고 있는 글자 직접 써 보기 →
+          ✏️ 이 글자 직접 써 보기 →
         </button>
       </article>
 
@@ -1309,8 +1330,47 @@
         if (mq.addEventListener) mq.addEventListener('change', () => renderCanvas());
       }
 
-      // ---- TTS ----
+      // ---- Native MP3 Audio (1st priority, KakaoTalk/iOS/Android safe) + speechSynthesis Fallback ----
+      const AUDIO_MAP = {
+        'あ': '../assets/day01/audio/a.mp3',
+        'い': '../assets/day01/audio/i.mp3',
+        'う': '../assets/day01/audio/u.mp3',
+        'え': '../assets/day01/audio/e.mp3',
+        'お': '../assets/day01/audio/o.mp3',
+        'あい': '../assets/day01/audio/ai.mp3',
+        'いえ': '../assets/day01/audio/ie.mp3',
+        'うえ': '../assets/day01/audio/ue.mp3',
+        'あお': '../assets/day01/audio/ao.mp3',
+        'いい': '../assets/day01/audio/ii.mp3',
+        'こんにちは': '../assets/day01/audio/konnichiwa.mp3',
+        'ありがとうございます': '../assets/day01/audio/arigatougozaimasu.mp3',
+        'ありがとう': '../assets/day01/audio/arigatou.mp3',
+        'はい': '../assets/day01/audio/hai.mp3',
+        'いいえ': '../assets/day01/audio/iie.mp3',
+        'あい、いいえ': '../assets/day01/audio/ai_iie.mp3'
+      };
+
+      const audioEl = document.getElementById('jpAudio');
       const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+      let activeSpeakBtn = null;
+      let speakTimer = null;
+
+      function clearSpeakingState() {
+        if (speakTimer) { clearTimeout(speakTimer); speakTimer = null; }
+        if (activeSpeakBtn) {
+          activeSpeakBtn.classList.remove('speaking');
+          activeSpeakBtn = null;
+        }
+      }
+
+      function markSpeakingBtn(btnEl, maxMs) {
+        clearSpeakingState();
+        if (btnEl) {
+          activeSpeakBtn = btnEl;
+          btnEl.classList.add('speaking');
+          speakTimer = setTimeout(clearSpeakingState, maxMs || 3500);
+        }
+      }
 
       function loadJapaneseVoice() {
         if (!ttsSupported) return;
@@ -1326,12 +1386,11 @@
         if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
           window.speechSynthesis.onvoiceschanged = loadJapaneseVoice;
         }
-      } else {
-        document.getElementById('ttsFallbackBanner').classList.remove('hidden');
       }
 
-      function speakJa(text, btnEl) {
+      function speakViaSynthesisFallback(text, btnEl) {
         if (!ttsSupported) {
+          clearSpeakingState();
           document.getElementById('ttsFallbackBanner').classList.remove('hidden');
           return;
         }
@@ -1340,19 +1399,71 @@
           const u = new SpeechSynthesisUtterance(text);
           u.lang = 'ja-JP';
           if (jaVoice) u.voice = jaVoice;
-          u.rate = slowMode ? 0.7 : 0.92;
+          u.rate = slowMode ? 0.72 : 0.92;
           u.pitch = 1.0;
-
-          if (btnEl) {
-            btnEl.classList.add('speaking');
-            const done = () => btnEl.classList.remove('speaking');
-            u.onend = done;
-            u.onerror = done;
-            setTimeout(done, 2800);
-          }
+          markSpeakingBtn(btnEl, 3500);
+          u.onend = clearSpeakingState;
+          u.onerror = () => {
+            clearSpeakingState();
+            document.getElementById('ttsFallbackBanner').classList.remove('hidden');
+          };
           window.speechSynthesis.speak(u);
         } catch (_) {
+          clearSpeakingState();
           document.getElementById('ttsFallbackBanner').classList.remove('hidden');
+        }
+      }
+
+      function applyAudioRate() {
+        if (!audioEl) return;
+        const targetRate = slowMode ? 0.72 : 1.0;
+        try {
+          audioEl.defaultPlaybackRate = targetRate;
+          audioEl.playbackRate = targetRate;
+        } catch (_) {}
+      }
+
+      if (audioEl) {
+        audioEl.addEventListener('loadedmetadata', applyAudioRate);
+        audioEl.addEventListener('play', applyAudioRate);
+        audioEl.addEventListener('ended', clearSpeakingState);
+      }
+
+      function speakJa(text, btnEl) {
+        const src = AUDIO_MAP[text];
+        if (!src || !audioEl) {
+          speakViaSynthesisFallback(text, btnEl);
+          return;
+        }
+
+        try {
+          if (ttsSupported) {
+            try { window.speechSynthesis.cancel(); } catch (_) {}
+          }
+          audioEl.pause();
+          audioEl.onended = clearSpeakingState;
+          audioEl.onerror = () => {
+            speakViaSynthesisFallback(text, btnEl);
+          };
+
+          const resolved = new URL(src, window.location.href).href;
+          if (audioEl.src !== resolved) {
+            audioEl.src = src;
+          }
+          try { audioEl.currentTime = 0; } catch (_) {}
+          applyAudioRate();
+          markSpeakingBtn(btnEl, 4200);
+
+          const playPromise = audioEl.play();
+          if (playPromise && typeof playPromise.then === 'function') {
+            playPromise.then(() => {
+              applyAudioRate();
+            }).catch(() => {
+              speakViaSynthesisFallback(text, btnEl);
+            });
+          }
+        } catch (_) {
+          speakViaSynthesisFallback(text, btnEl);
         }
       }
 
